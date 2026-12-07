@@ -21,16 +21,35 @@ defaults:
     shell: bash
 
 jobs:
+  # Resolves the newest dependencies (xml 7).
   unit:
     name: Unit
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    steps:
+    env:
+      XML_VERSION: ''
+    steps: &unit_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: Telosnex/telosnex_ci_tools/actions/setup-flutter@7567697c56a14f65bde9ac672d508472ca9d2791 # v0.5.28
-      - uses: Telosnex/telosnex_ci_tools/actions/lint@7567697c56a14f65bde9ac672d508472ca9d2791 # v0.5.28
+      - if: env.XML_VERSION == ''
+        uses: Telosnex/telosnex_ci_tools/actions/lint@7567697c56a14f65bde9ac672d508472ca9d2791 # v0.5.28
+      - name: Pin xml
+        if: env.XML_VERSION != ''
+        run: |
+          printf 'dependency_overrides:\n  xml: %s\n' "$XML_VERSION" > pubspec_overrides.yaml
       - run: dart pub get
+      - name: Show the resolved xml
+        run: dart pub deps --style=compact | grep -E '^- xml '
       - run: dart analyze lib test
       - run: dart test -r expanded
+
+  # The lowest xml the pubspec allows: the XmlName API differs between 6 and 7.
+  unit-xml-6:
+    name: Unit xml 6.6.1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      XML_VERSION: 6.6.1
+    steps: *unit_steps

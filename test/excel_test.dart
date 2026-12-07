@@ -19,6 +19,39 @@ void main() {
     expect(excel.sheets.entries.first.key, equals('Sheet1'));
   });
 
+  test('Saved XML keeps namespace prefixes on generated names', () {
+    final excel = Excel.createExcel();
+    excel.copy('Sheet1', 'Added');
+    excel['Sheet1'].updateCell(
+        CellIndex.indexByString('A1'), TextCellValue('  padded text  '));
+
+    final archive = ZipDecoder().decodeBytes(excel.encode()!);
+    XmlDocument part(String name) => XmlDocument.parse(
+        utf8.decode(archive.findFile(name)!.content as List<int>));
+
+    final space = part('xl/sharedStrings.xml')
+        .findAllElements('t')
+        .single
+        .attributes
+        .single;
+    expect(space.name.qualified, 'xml:space');
+    expect(space.name.prefix, 'xml');
+    expect(space.name.local, 'space');
+    expect(space.value, 'preserve');
+
+    final added = part('xl/workbook.xml')
+        .findAllElements('sheet')
+        .singleWhere((sheet) => sheet.getAttribute('name') == 'Added');
+    final rId = added.attributes.singleWhere((a) => a.name.local == 'id');
+    expect(rId.name.qualified, 'r:id');
+    expect(rId.name.prefix, 'r');
+
+    final reread = Excel.decodeBytes(excel.encode()!);
+    expect(reread['Sheet1'].cell(CellIndex.indexByString('A1')).value,
+        TextCellValue('  padded text  '));
+    expect(reread.tables.keys, containsAll(['Sheet1', 'Added']));
+  });
+
   test('Read XLSX File', () {
     var file = './test/test_resources/example.xlsx';
     var bytes = File(file).readAsBytesSync();

@@ -43,7 +43,11 @@ part 'src/sheet/font_style.dart';
 part 'src/sheet/header_footer.dart';
 part 'src/sheet/border_style.dart';
 
-// XML 6 and 7 share this constructor; XmlName.parts exists only in XML 7.
+// XmlName.fromString is the only constructor that exists, with the same
+// meaning, in every supported XML version: XML 6 has no XmlName.parts, and
+// XML 7.2 changed XmlName(...) to take a single qualified name. Building the
+// qualified `prefix:local` string keeps one code path for all of them.
 XmlName _xmlName(String local, [String? prefix]) =>
     // ignore: deprecated_member_use
-    XmlName(local, prefix);
+    XmlName.fromString(
+        prefix == null || prefix.isEmpty ? local : '$prefix:$local');

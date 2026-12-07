@@ -1,6 +1,6 @@
 name: telosnex_excel
 description: Read, create and edit Excel XLSX workbooks in Dart and Flutter. Supports typed cells, formulas, styles and multiple worksheets.
-version: 5.0.0
+version: 5.0.1
 repository: https://github.com/Telosnex/telosnex_excel
 issue_tracker: https://github.com/Telosnex/telosnex_excel/issues
 topics:
