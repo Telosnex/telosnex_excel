@@ -1,5 +1,9 @@
 part of '../../excel.dart';
 
+/// The number of columns (A to XFD) and rows that a sheet can have.
+const _maxColumnCount = 16384;
+const _maxRowCount = 1048576;
+
 class Sheet {
   final Excel _excel;
   final String _sheet;
@@ -421,6 +425,7 @@ class Sheet {
       return;
     }
     _checkMaxColumn(columnIndex);
+    _checkCanAddColumn();
 
     bool updateSpanCell = false;
 
@@ -606,6 +611,7 @@ class Sheet {
     }
 
     _checkMaxRow(rowIndex);
+    _checkCanAddRow();
 
     bool updateSpanCell = false;
 
@@ -1058,7 +1064,7 @@ class Sheet {
     if (startingColumn > 0) {
       columnIndex = startingColumn;
     }
-    _checkMaxColumn(columnIndex + row.length);
+    _checkMaxColumn(columnIndex + row.length - 1);
     int rowsLength = _maxRows,
         maxIterationIndex = row.length - 1,
         currentRowPosition = 0; // position in [row] iterables
@@ -1375,8 +1381,8 @@ class Sheet {
   ///Check if columnIndex is not out of `Excel Column limits`.
   ///
   void _checkMaxColumn(int columnIndex) {
-    if (_maxColumns >= 16384 || columnIndex >= 16384) {
-      throw ArgumentError('Reached Max (16384) or (XFD) columns value.');
+    if (columnIndex >= _maxColumnCount) {
+      _throwMaxColumns();
     }
     if (columnIndex < 0) {
       throw ArgumentError('Negative columnIndex found: $columnIndex');
@@ -1384,16 +1390,44 @@ class Sheet {
   }
 
   ///
+  ///Check that a new column does not move a cell past the last column.
+  ///
+  void _checkCanAddColumn() {
+    const lastColumn = _maxColumnCount - 1;
+    if (_sheetData.values.any((row) => row.containsKey(lastColumn)) ||
+        _spanList.any((span) => (span?.columnSpanEnd ?? 0) >= lastColumn)) {
+      _throwMaxColumns();
+    }
+  }
+
+  Never _throwMaxColumns() => throw ArgumentError(
+      'Reached Max ($_maxColumnCount) or (XFD) columns value.');
+
+  ///
   ///Check if rowIndex is not out of `Excel Row limits`.
   ///
   void _checkMaxRow(int rowIndex) {
-    if (_maxRows >= 1048576 || rowIndex >= 1048576) {
-      throw ArgumentError('Reached Max (1048576) rows value.');
+    if (rowIndex >= _maxRowCount) {
+      _throwMaxRows();
     }
     if (rowIndex < 0) {
       throw ArgumentError('Negative rowIndex found: $rowIndex');
     }
   }
+
+  ///
+  ///Check that a new row does not move a cell past the last row.
+  ///
+  void _checkCanAddRow() {
+    const lastRow = _maxRowCount - 1;
+    if (_sheetData.containsKey(lastRow) ||
+        _spanList.any((span) => (span?.rowSpanEnd ?? 0) >= lastRow)) {
+      _throwMaxRows();
+    }
+  }
+
+  Never _throwMaxRows() =>
+      throw ArgumentError('Reached Max ($_maxRowCount) rows value.');
 
   ///
   ///returns List of Spanned Cells as

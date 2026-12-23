@@ -12,6 +12,17 @@ File temporaryWorkbook(String name) {
   return File.fromUri(directory.uri.resolve(name));
 }
 
+/// A decoded workbook with [rows] as the XML of its only sheet.
+Sheet decodeRows(String rows, {String mergeCells = ''}) {
+  final archive = ZipDecoder().decodeBytes(Excel.createExcel().encode()!)
+    ..addFile(ArchiveFile.string(
+        'xl/worksheets/sheet1.xml',
+        '<worksheet xmlns='
+            '"http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<sheetData>$rows</sheetData>$mergeCells</worksheet>'));
+  return Excel.decodeBytes(ZipEncoder().encode(archive))['Sheet1'];
+}
+
 void main() {
   test('Create New XLSX File', () {
     var excel = Excel.createExcel();
@@ -1134,5 +1145,142 @@ void main() {
       returnsNormally,
       reason: 'Decoding the file should not throw any exception',
     );
+  });
+
+  group('Sheet limits', () {
+    CellIndex at(String cellId) => CellIndex.indexByString(cellId);
+    final throwsColumnLimit = throwsA(isA<ArgumentError>()
+        .having((e) => e.message, 'message', contains('16384')));
+    final throwsRowLimit = throwsA(isA<ArgumentError>()
+        .having((e) => e.message, 'message', contains('1048576')));
+
+    test('decode cells after a cell in the last column', () {
+      final sheet = decodeRows('<row r="1"><c r="XFD1"><v>1</v></c></row>'
+          '<row r="2"><c r="A2"><v>2</v></c></row>');
+
+      expect(sheet.maxColumns, 16384);
+      expect(sheet.cell(at('XFD1')).value, IntCellValue(1));
+      expect(sheet.cell(at('A2')).value, IntCellValue(2));
+      expect(sheet.selectRangeValues(at('A2'), end: at('B2')), [
+        [IntCellValue(2), null]
+      ]);
+    });
+
+    test('decode cells after a cell in the last row', () {
+      final sheet = decodeRows('<row r="1048576">'
+          '<c r="A1048576"><v>1</v></c><c r="B1048576"><v>2</v></c></row>');
+
+      expect(sheet.maxRows, 1048576);
+      expect(sheet.cell(at('A1048576')).value, IntCellValue(1));
+      expect(sheet.selectRangeValues(at('A1048576'), end: at('B1048576')), [
+        [IntCellValue(1), IntCellValue(2)]
+      ]);
+    });
+
+    test('read single cells when the last cell is in the last column', () {
+      final sheet = decodeRows('<row r="1"><c r="A1"><v>1</v></c>'
+          '<c r="XFD1"><v>2</v></c></row>');
+
+      expect(sheet.cell(at('A1')).value, IntCellValue(1));
+      expect(sheet.selectRangeValues(at('XFD1'), end: at('XFD1')), [
+        [IntCellValue(2)]
+      ]);
+    });
+
+    test('read single cells when the last cell is in the last row', () {
+      final sheet = decodeRows('<row r="1"><c r="A1"><v>1</v></c></row>'
+          '<row r="1048576"><c r="A1048576"><v>2</v></c></row>');
+
+      expect(sheet.cell(at('A1')).value, IntCellValue(1));
+      expect(sheet.selectRangeValues(at('A1048576'), end: at('A1048576')), [
+        [IntCellValue(2)]
+      ]);
+    });
+
+    test('edit and save a sheet that uses its last row and column', () {
+      final excel = Excel.createExcel();
+      excel['Sheet1']
+        ..updateCell(at('XFD1048576'), IntCellValue(1))
+        ..updateCell(at('A1'), IntCellValue(2))
+        ..merge(at('B2'), at('C2'), customValue: TextCellValue('merged'))
+        ..setColumnWidth(0, 20)
+        ..setRowHeight(0, 20);
+
+      final sheet = Excel.decodeBytes(excel.encode()!)['Sheet1'];
+      expect(sheet.cell(at('XFD1048576')).value, IntCellValue(1));
+      expect(sheet.cell(at('A1')).value, IntCellValue(2));
+      expect(sheet.cell(at('B2')).value, TextCellValue('merged'));
+      expect(sheet.spannedItems, ['B2:C2']);
+    });
+
+    test('append a row that ends in the last column', () {
+      final row = [for (var i = 0; i < 16384; i++) IntCellValue(i)];
+      final sheet = Excel.createExcel()['Sheet1']..appendRow(row);
+
+      expect(sheet.cell(at('XFD1')).value, IntCellValue(16383));
+      expect(() => sheet.appendRow([...row, IntCellValue(16384)]),
+          throwsColumnLimit);
+      expect(
+          () => sheet.insertRowIterables([IntCellValue(1), IntCellValue(2)], 1,
+              startingColumn: 16383),
+          throwsColumnLimit);
+      expect(sheet.maxRows, 1);
+    });
+
+    test('reject a cell outside the limits', () {
+      final sheet = Excel.createExcel()['Sheet1'];
+
+      expect(() => sheet.updateCell(at('XFE1'), IntCellValue(1)),
+          throwsColumnLimit);
+      expect(() => sheet.cell(at('A1048577')), throwsRowLimit);
+      expect(sheet.maxColumns, 0);
+      expect(sheet.maxRows, 0);
+    });
+
+    test('reject an added column that moves cells out of the sheet', () {
+      final sheet = Excel.createExcel()['Sheet1']
+        ..updateCell(at('XFD1'), IntCellValue(1));
+
+      for (final columnIndex in [0, 16383]) {
+        expect(() => sheet.insertColumn(columnIndex), throwsColumnLimit);
+      }
+      expect(sheet.cell(at('XFD1')).value, IntCellValue(1));
+      expect(sheet.maxColumns, 16384);
+    });
+
+    test('reject an added row that moves cells out of the sheet', () {
+      final sheet = Excel.createExcel()['Sheet1']
+        ..updateCell(at('A1048576'), IntCellValue(1));
+
+      for (final rowIndex in [0, 1048575]) {
+        expect(() => sheet.insertRow(rowIndex), throwsRowLimit);
+      }
+      expect(() => sheet.appendRow([IntCellValue(2)]), throwsRowLimit);
+      expect(sheet.cell(at('A1048576')).value, IntCellValue(1));
+      expect(sheet.maxRows, 1048576);
+    });
+
+    test('reject an added column or row that moves merged cells out', () {
+      final sheet = decodeRows('<row r="1"><c r="A1"><v>1</v></c></row>',
+          mergeCells: '<mergeCells><mergeCell ref="A1:XFD1"/>'
+              '<mergeCell ref="A2:A1048576"/></mergeCells>');
+
+      expect(() => sheet.insertColumn(0), throwsColumnLimit);
+      expect(() => sheet.insertRow(0), throwsRowLimit);
+      expect(sheet.spannedItems, ['A1:XFD1', 'A2:A1048576']);
+    });
+
+    test('add a column or row after another one is removed', () {
+      final sheet = Excel.createExcel()['Sheet1']
+        ..updateCell(at('A1'), IntCellValue(1))
+        ..updateCell(at('XFD1048576'), IntCellValue(2))
+        ..removeColumn(1)
+        ..removeRow(1)
+        ..insertColumn(0)
+        ..insertRow(0);
+
+      expect(sheet.cell(at('B2')).value, IntCellValue(1));
+      expect(sheet.cell(at('XFD1048576')).value, IntCellValue(2));
+    });
   });
 }
