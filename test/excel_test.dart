@@ -24,6 +24,25 @@ Sheet decodeRows(String rows, {String mergeCells = ''}) {
 }
 
 void main() {
+  test('Decodes many short merges in first-seen order without duplicates', () {
+    final expected = [for (var row = 5000; row >= 1; row--) 'A$row:B$row'];
+    final merges = StringBuffer('<mergeCells count="5003">');
+    for (final ref in expected) {
+      merges.write('<mergeCell ref="$ref"/>');
+      if (ref == 'A5000:B5000') merges.write('<mergeCell ref="$ref"/>');
+    }
+    merges.write('<mergeCell ref="A2500:B2500"/>'
+        '<mergeCell ref="A1:B1"/></mergeCells>');
+
+    final sheet = decodeRows(
+      '<row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c></row>',
+      mergeCells: merges.toString(),
+    );
+    expect(sheet.spannedItems, orderedEquals(expected));
+    expect(sheet.cell(CellIndex.indexByString('A1')).value, IntCellValue(1));
+    expect(sheet.cell(CellIndex.indexByString('B1')).value, isNull);
+  });
+
   test('Create New XLSX File', () {
     var excel = Excel.createExcel();
     expect(excel.sheets.entries.length, equals(1));

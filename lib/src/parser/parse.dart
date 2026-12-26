@@ -169,12 +169,11 @@ class Parser {
   /// and handles them accordingly. It removes all cells within a merged cell region
   /// except for the top-left cell, preserving its content.
   void _parseMergedCells() {
-    Map spannedCells = <String, List<String>>{};
     _excel._sheets.forEach((sheetName, node) {
       _excel._availSheet(sheetName);
       XmlElement sheetDataNode = node as XmlElement;
-      List spanList = <String>[];
       final sheet = _excel._sheetMap[sheetName]!;
+      final seenSpans = sheet._spanList.toSet();
 
       final worksheetNode = sheetDataNode.parent;
       worksheetNode!.findAllElements('mergeCell').forEach((element) {
@@ -186,18 +185,13 @@ class Parser {
 
           String startCell = ref.split(':')[0], endCell = ref.split(':')[1];
 
-          if (!spanList.contains(startCell)) {
-            spanList.add(startCell);
-          }
-          spannedCells[sheetName] = spanList;
-
           CellIndex startIndex = CellIndex.indexByString(startCell),
               endIndex = CellIndex.indexByString(endCell);
           _Span spanObj = _Span.fromCellIndex(
             start: startIndex,
             end: endIndex,
           );
-          if (!sheet._spanList.contains(spanObj)) {
+          if (seenSpans.add(spanObj)) {
             sheet._spanList.add(spanObj);
 
             _deleteAllButTopLeftCellsOfSpanObj(spanObj, sheet);
